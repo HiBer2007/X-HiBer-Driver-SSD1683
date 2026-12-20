@@ -138,6 +138,8 @@ class Driver_SSD1683 {
     uint32_t busy_timeout_ms = 30000;
     uint32_t busy_poll_ms = 5;
     uint32_t busy_settle_ms = 1;
+    /** 刷新命令后必须观察到 BUSY 变忙的最长等待；0 表示读一次。 */
+    uint32_t busy_assert_timeout_ms = 50;
     uint32_t reset_pre_ms = 10;   /**< 拉低前的准备时间 */
     uint32_t reset_low_ms = 2;    /**< 复位低脉冲宽度 */
     uint32_t reset_post_ms = 10;  /**< 释放后的等待 */
@@ -165,6 +167,13 @@ class Driver_SSD1683 {
   XH_Status IsBusy(bool *out) const;
   /** @brief 轮询直到空闲；timeout_ms=0 使用 Config::busy_timeout_ms。 */
   XH_Status WaitBusy(uint32_t timeout_ms = 0);
+  /**
+   * @brief 等完整忙周期：先等 BUSY 变忙，再等其释放。
+   * 刷新/上电等必须真正执行波形的命令使用本接口，BUSY 始终未拉高时返回 TIMEOUT。
+   */
+  XH_Status WaitBusyCycle(uint32_t assert_timeout_ms = 0,
+                          uint32_t release_timeout_ms = 0,
+                          uint32_t poll_ms = 0);
 
   /** @brief 选择控制器（仅影响后续显式流操作；普通命令自带 chip 参数）。 */
   XH_Status SelectChip(uint8_t chip);

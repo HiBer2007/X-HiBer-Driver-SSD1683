@@ -88,6 +88,7 @@ ic.WaitBusy();
 | `busy_timeout_ms` | `30000` | 默认 BUSY 等待上限；三色全刷可达 10~25 s |
 | `busy_poll_ms` | `5` | BUSY 轮询间隔；必须非 0 |
 | `busy_settle_ms` | `1` | 发命令/复位后首次采样 BUSY 前的稳定时间 |
+| `busy_assert_timeout_ms` | `50` | 刷新/完整忙周期必须观察到 BUSY 变忙的最长等待 |
 | `reset_pre_ms/low_ms/post_ms` | `10/2/10` | 硬件复位三段时间；面板驱动可覆盖 |
 | `delay_ctx/delay_ms` | 空 | 自定义延时回调；为空时使用 `XH_OS_v1_Delay` |
 | `configure_pins` | `true` | `Init()` 是否调用 `gpio.configure` |
@@ -124,11 +125,12 @@ cfg.dma_threshold = 32;              // 行缓冲 50B / 清屏 128B 走 DMA，�
 | 方法 | 说明 |
 | --- | --- |
 | `Init()` | 校验配置、配置引脚、置空闲高电平；可重复调用 |
-| `HardwareReset()` / `SoftReset(chip)` | 硬复位 / `0x12` + 等 BUSY |
+| `HardwareReset()` / `SoftReset(chip)` | 硬复位 / `0x12` + 固定等待 10ms + 等 BUSY（SSD1683 手册 9.1 Step2） |
 | `IsBusy(&out)` / `WaitBusy(timeout_ms=0)` | 读忙 / 轮询到空闲（超时返回 `XH_STATUS_TIMEOUT` 并记统计） |
+| `WaitBusyCycle(assert_ms,release_ms,poll_ms)` | 先观察到 BUSY 变忙，再等其空闲；BUSY 始终不拉高返回 `XH_STATUS_TIMEOUT` |
 | `WriteCommand(cmd,chip)` / `WriteData(data,len,chip)` / `WriteDataByte` / `WriteCommandData` | 单条命令/数据事务，自动拉低再释放对应 CS |
 | `BeginStream(cmd,chip)` / `StreamData(data,len)` / `EndStream()` | 长数据流：一次片选保持多行/多块写入 |
-| `Refresh(update_sequence,timeout,chip)` | 发 `0x22 + sequence` → `0x20` → 等 BUSY |
+| `Refresh(update_sequence,timeout,chip)` | 发 `0x22 + sequence` → `0x20` → `WaitBusyCycle` 等完整 BUSY 周期（未观察到忙则超时） |
 | `DeepSleep(mode,chip)` | `0x10 + mode` |
 | `SetDataEntryMode` / `SetRamArea` / `SetRamCursor` | `0x11` / `0x44,0x45,0x4E,0x4F` / 只改游标 |
 | `SelectChip(chip)` / `DeselectAll()` | 手动选中/释放（普通命令已自动脉冲 CS） |

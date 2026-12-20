@@ -370,6 +370,8 @@ XH_Status Driver_SSD1683::SoftReset(uint8_t chip)
   if (!IsOk(status)) {
     return status;
   }
+  /* SSD1683 Rev1.0 9.1 Step 2：SW Reset 0x12 后固定等待 10ms，再查 BUSY。 */
+  Delay(10u);
   return WaitBusy();
 }
 
@@ -421,6 +423,67 @@ XH_Status Driver_SSD1683::WaitBusy(uint32_t timeout_ms)
   }
 }
 
+XH_Status Driver_SSD1683::WaitBusyCycle(uint32_t assert_timeout_ms,
+                                        uint32_t release_timeout_ms,
+                                        uint32_t poll_ms)
+{
+  if (!inited_) {
+    return XH_STATUS_STATE_ERR;
+  }
+  const uint32_t step = (poll_ms == 0u)
+                            ? ((cfg_.busy_poll_ms == 0u) ? 1u : cfg_.busy_poll_ms)
+                            : poll_ms;
+  const uint32_t assert_limit = (assert_timeout_ms == 0u)
+                                    ? cfg_.busy_assert_timeout_ms
+                                    : assert_timeout_ms;
+  const uint32_t release_limit = (release_timeout_ms == 0u)
+                                     ? cfg_.busy_timeout_ms
+                                     : release_timeout_ms;
+  uint32_t elapsed = 0u;
+  bool asserted = false;
+  for (;;) {
+    bool busy = false;
+    const XH_Status s = IsBusy(&busy);
+    if (!IsOk(s)) {
+      return s;
+    }
+    stats_.busy_polls++;
+    if (busy) {
+      asserted = true;
+      break;
+    }
+    if (elapsed >= assert_limit) {
+      break;
+    }
+    const uint32_t wait = (step > (assert_limit - elapsed)) ? (assert_limit - elapsed) : step;
+    Delay(wait);
+    elapsed += wait;
+  }
+  if (!asserted) {
+    stats_.busy_timeouts++;
+    return XH_STATUS_TIMEOUT;
+  }
+  elapsed = 0u;
+  for (;;) {
+    bool busy = false;
+    const XH_Status s = IsBusy(&busy);
+    if (!IsOk(s)) {
+      return s;
+    }
+    stats_.busy_polls++;
+    if (!busy) {
+      return XH_STATUS_OK;
+    }
+    if (elapsed >= release_limit) {
+      stats_.busy_timeouts++;
+      return XH_STATUS_TIMEOUT;
+    }
+    const uint32_t wait = (step > (release_limit - elapsed)) ? (release_limit - elapsed) : step;
+    Delay(wait);
+    elapsed += wait;
+  }
+}
+
 XH_Status Driver_SSD1683::Refresh(uint8_t update_sequence, uint32_t timeout_ms,
                                   uint8_t chip)
 {
@@ -436,7 +499,7 @@ XH_Status Driver_SSD1683::Refresh(uint8_t update_sequence, uint32_t timeout_ms,
   if (!IsOk(status)) {
     return status;
   }
-  return WaitBusy(timeout_ms);
+  return WaitBusyCycle(cfg_.busy_assert_timeout_ms, timeout_ms);
 }
 
 XH_Status Driver_SSD1683::DeepSleep(uint8_t mode, uint8_t chip)

@@ -452,6 +452,14 @@ void TestSemanticOps()
   CHECK(HasBytes(r.fake.xfers[2], {0x20}) && !r.fake.xfers[2].dc_high);
   CHECK(r.fake.now_ms >= 15u);
 
+  /* 刷新必须观察到 BUSY 拉高；恒空闲不能当作刷新成功。 */
+  const uint32_t timeouts_before = d.GetStats().busy_timeouts;
+  r.fake.busy_until_ms = 0u;
+  r.fake.xfers.clear();
+  CHECK(d.Refresh(0xF7) == XH_STATUS_TIMEOUT);
+  CHECK(d.GetStats().busy_timeouts == timeouts_before + 1u);
+  CHECK(r.fake.xfers.size() == 3u && HasBytes(r.fake.xfers[2], {0x20}));
+
   r.fake.xfers.clear();
   CHECK(d.SoftReset() == XH_STATUS_OK);
   CHECK(r.fake.xfers.size() == 1u && HasBytes(r.fake.xfers[0], {0x12}));
